@@ -57,7 +57,10 @@ export async function storeInvoice(invoice) {
   if (invoice.chainId === undefined || invoice.invoiceId === undefined) {
     throw new Error('storeInvoice: chainId and invoiceId are required');
   }
-  if (!invoice.from || !invoice.to) {
+  // Trim so a padded address stays a valid 0x address for backup and resend.
+  const from = (invoice.from || '').trim().toLowerCase();
+  const to = (invoice.to || '').trim().toLowerCase();
+  if (!from || !to) {
     throw new Error('storeInvoice: from and to addresses are required');
   }
 
@@ -65,8 +68,8 @@ export async function storeInvoice(invoice) {
   const record = {
     ...invoice,
     compositeKey: makeKey(invoice.chainId, invoice.invoiceId),
-    from: invoice.from.toLowerCase(),
-    to: invoice.to.toLowerCase(),
+    from,
+    to,
     storedAt: Date.now(),
   };
   await db.put(STORE_NAME, record);
