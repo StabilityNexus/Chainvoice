@@ -1,4 +1,6 @@
+
 // pages/CreateInvoicesBatch.jsx - Clean & Professional
+
 import { useEffect, useRef, useState } from "react";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
@@ -62,6 +64,7 @@ import {
   getSafeLineAmountDisplay,
   INVOICE_DECIMALS,
   formatInvoiceAmountDisplay,
+  calculateBatchTotalWei,
 } from "@/utils/invoiceCalculations";
 import {
   getClientAddressError,
@@ -101,9 +104,11 @@ function CreateInvoicesBatch() {
   const { data: walletClient } = useWalletClient();
   const { isConnected, chainId } = useAccount();
   const account = useAccount();
+
   const [dueDate, setDueDate] = useState(new Date());
   const [issueDate] = useState(new Date());
   const [loading, setLoading] = useState(false);
+
   const navigate = useNavigate();
   const { t } = useTranslation("batchInvoice");
 
@@ -112,13 +117,19 @@ function CreateInvoicesBatch() {
   // Token selection state
   const {
     nativeToken,
-    selectedToken, setSelectedToken,
-    customTokenAddress, setCustomTokenAddress,
-    useCustomToken, setUseCustomToken,
-    tokenVerificationState, setTokenVerificationState,
-    verifiedToken, setVerifiedToken,
+    selectedToken,
+    setSelectedToken,
+    customTokenAddress,
+    setCustomTokenAddress,
+    useCustomToken,
+    setUseCustomToken,
+    tokenVerificationState,
+    setTokenVerificationState,
+    verifiedToken,
+    setVerifiedToken,
     beginTokenRequest,
   } = usePaymentToken(chainId || 1);
+
   const [showWalletAlert, setShowWalletAlert] = useState(!isConnected);
   const [clientAddressErrors, setClientAddressErrors] = useState({});
   const [rowTotalErrors, setRowTotalErrors] = useState({});
@@ -149,19 +160,22 @@ function CreateInvoicesBatch() {
     isComplete: hasProfile,
     loading: profileLoading,
   } = useUserProfile();
+
   const [showProfilePrompt, setShowProfilePrompt] = useState(false);
 
   const { catalogMetadata } = useProductCatalog();
 
-  // Calculate totals for each invoice
+  // Calculate totals for each invoice using BigInt arithmetic.
   useEffect(() => {
     setInvoiceRows((prev) =>
       prev.map((row) => {
         const total = row.itemData.reduce((sum, item) => {
           const { valid, amountWei } = getLineAmountDetails(item);
+
           if (!valid) return sum;
-          let adjusted = amountWei;
-          if (adjusted < 0n) adjusted = 0n;
+
+          const adjusted = amountWei < 0n ? 0n : amountWei;
+
           return sum + adjusted;
         }, 0n);
 
@@ -171,43 +185,58 @@ function CreateInvoicesBatch() {
         };
       })
     );
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoiceRows.map((r) => JSON.stringify(r.itemData)).join(",")]);
-
-
 
   useEffect(() => {
     setShowWalletAlert(!isConnected);
   }, [isConnected]);
 
   const resolveTokenDecimals = async (tokenAddress, fallbackDecimals) => {
-    return resolvePaymentTokenDecimals(tokenAddress, fallbackDecimals, nativeToken, async () => {
-      try {
-        let provider;
-        const rpcUrl = chainId && CHAIN_ID_TO_PUBLIC_RPC[Number(chainId)];
+    return resolvePaymentTokenDecimals(
+      tokenAddress,
+      fallbackDecimals,
+      nativeToken,
+      async () => {
+        try {
+          let provider;
+          const rpcUrl = chainId && CHAIN_ID_TO_PUBLIC_RPC[Number(chainId)];
 
-        if (rpcUrl) {
-          provider = new JsonRpcProvider(rpcUrl);
-        } else if (typeof window !== "undefined" && window.ethereum) {
-          provider = new BrowserProvider(window.ethereum);
-        } else {
+          if (rpcUrl) {
+            provider = new JsonRpcProvider(rpcUrl);
+          } else if (
+            typeof window !== "undefined" &&
+            window.ethereum
+          ) {
+            provider = new BrowserProvider(window.ethereum);
+          } else {
+            return null;
+          }
+
+          const contract = new ethers.Contract(
+            tokenAddress,
+            ERC20_ABI,
+            provider
+          );
+
+          const decimals = await contract.decimals();
+
+          return validateTokenDecimals(decimals);
+        } catch (error) {
+          console.warn("Failed to resolve token decimals:", error);
           return null;
         }
-
-        const contract = new ethers.Contract(tokenAddress, ERC20_ABI, provider);
-        const decimals = await contract.decimals();
-        return validateTokenDecimals(decimals);
-      } catch (error) {
-        console.warn("Failed to resolve token decimals:", error);
-        return null;
       }
-    });
+    );
   };
 
   // Invoice management
   const addInvoiceRow = () => {
     if (invoiceRows.length >= getMaxInvoicesPerBatch(chainId)) return;
+
     const newIndex = invoiceRows.length;
+
     setInvoiceRows((prev) => [
       ...prev,
       {
@@ -222,45 +251,60 @@ function CreateInvoicesBatch() {
         totalAmountDue: 0,
       },
     ]);
+
     setExpandedInvoice(newIndex);
   };
 
   const removeInvoiceRow = (index) => {
     if (invoiceRows.length > 1) {
       setInvoiceRows((prev) => prev.filter((_, i) => i !== index));
+
       const reindexSimpleErrors = (prev) => {
         const next = {};
+
         Object.entries(prev).forEach(([key, value]) => {
           const numericKey = Number(key);
+
           if (numericKey < index) next[numericKey] = value;
           if (numericKey > index) next[numericKey - 1] = value;
         });
+
         return next;
       };
 
       const reindexItemErrors = (prev) => {
         const next = {};
+
         Object.entries(prev).forEach(([key, value]) => {
           const [rowStr, itemStr] = key.split("_");
           const rowIndex = Number(rowStr);
+
           if (rowIndex < index) next[key] = value;
-          if (rowIndex > index) next[`${rowIndex - 1}_${itemStr}`] = value;
+          if (rowIndex > index) {
+            next[`${rowIndex - 1}_${itemStr}`] = value;
+          }
         });
+
         return next;
       };
 
       const reindexFieldErrors = (prev) => {
         const next = {};
+
         Object.entries(prev).forEach(([key, value]) => {
           if (!key.includes("_")) {
             next[key] = value;
           } else {
             const [rowStr, fieldStr] = key.split("_");
             const rowIndex = Number(rowStr);
+
             if (rowIndex < index) next[key] = value;
-            if (rowIndex > index) next[`${rowIndex - 1}_${fieldStr}`] = value;
+            if (rowIndex > index) {
+              next[`${rowIndex - 1}_${fieldStr}`] = value;
+            }
           }
         });
+
         return next;
       };
 
@@ -268,6 +312,7 @@ function CreateInvoicesBatch() {
       setRowTotalErrors(reindexSimpleErrors);
       setFieldErrors(reindexFieldErrors);
       setRowItemErrors(reindexItemErrors);
+
       if (expandedInvoice === index) {
         setExpandedInvoice(0);
       }
@@ -276,7 +321,9 @@ function CreateInvoicesBatch() {
 
   const updateInvoiceRow = (rowIndex, field, value) => {
     setInvoiceRows((prev) =>
-      prev.map((row, i) => (i === rowIndex ? { ...row, [field]: value } : row))
+      prev.map((row, i) =>
+        i === rowIndex ? { ...row, [field]: value } : row
+      )
     );
   };
 
@@ -284,15 +331,30 @@ function CreateInvoicesBatch() {
   const handleItemData = (e, rowIndex, itemIndex) => {
     const { name, value } = e.target;
 
-    if (["qty", "unitPrice", "discount", "tax"].includes(name) && value !== "") {
+    if (
+      ["qty", "unitPrice", "discount", "tax"].includes(name) &&
+      value !== ""
+    ) {
       if (/[^0-9.]/.test(value)) return;
+
       const parts = value.split(".");
       if (parts.length > 2) return;
 
       const numValue = parseFloat(value);
+
       if (
-        (name === "discount" && invoiceRows[rowIndex]?.itemData[itemIndex]?.discountType === "percentage" && (numValue < 0 || numValue > 100)) ||
-        (name === "tax" && invoiceRows[rowIndex]?.itemData[itemIndex]?.taxType === "percentage" && (numValue < 0 || numValue > 100))
+        (
+          name === "discount" &&
+          invoiceRows[rowIndex]?.itemData[itemIndex]?.discountType ===
+          "percentage" &&
+          (numValue < 0 || numValue > 100)
+        ) ||
+        (
+          name === "tax" &&
+          invoiceRows[rowIndex]?.itemData[itemIndex]?.taxType ===
+          "percentage" &&
+          (numValue < 0 || numValue > 100)
+        )
       ) {
         return;
       }
@@ -300,31 +362,30 @@ function CreateInvoicesBatch() {
 
     setInvoiceRows((prevRows) =>
       prevRows.map((row, rIndex) => {
-        if (rIndex === rowIndex) {
-          const updatedItemData = row.itemData.map((item, iIndex) => {
-            if (iIndex === itemIndex) {
-              const updatedItem = { ...item, [name]: value };
-              if (
-                name === "qty" ||
-                name === "unitPrice" ||
-                name === "discount" ||
-                name === "tax"
-              ) {
-                const { valid } = getLineAmountDetails(updatedItem);
-                if (!valid) {
-                  updatedItem.amount = "";
-                } else {
-                  updatedItem.amount = getSafeLineAmountDisplay(updatedItem);
-                }
-              }
-              return updatedItem;
-            }
-            return item;
-          });
+        if (rIndex !== rowIndex) return row;
 
-          return { ...row, itemData: updatedItemData };
-        }
-        return row;
+        const updatedItemData = row.itemData.map((item, iIndex) => {
+          if (iIndex !== itemIndex) return item;
+
+          const updatedItem = { ...item, [name]: value };
+
+          if (
+            name === "qty" ||
+            name === "unitPrice" ||
+            name === "discount" ||
+            name === "tax"
+          ) {
+            const { valid } = getLineAmountDetails(updatedItem);
+
+            updatedItem.amount = valid
+              ? getSafeLineAmountDisplay(updatedItem)
+              : "";
+          }
+
+          return updatedItem;
+        });
+
+        return { ...row, itemData: updatedItemData };
       })
     );
 
@@ -332,12 +393,15 @@ function CreateInvoicesBatch() {
       setRowItemErrors((prev) => {
         const next = { ...prev };
         const itemErr = { ...next[`${rowIndex}_${itemIndex}`] };
+
         delete itemErr[name];
+
         if (Object.keys(itemErr).length === 0) {
           delete next[`${rowIndex}_${itemIndex}`];
         } else {
           next[`${rowIndex}_${itemIndex}`] = itemErr;
         }
+
         return next;
       });
     }
@@ -346,16 +410,15 @@ function CreateInvoicesBatch() {
   const addItem = (rowIndex) => {
     setInvoiceRows((prev) =>
       prev.map((row, i) => {
-        if (i === rowIndex) {
-          return {
-            ...row,
-            itemData: [
-              ...row.itemData,
-              createEmptyInvoiceItem(),
-            ],
-          };
-        }
-        return row;
+        if (i !== rowIndex) return row;
+
+        return {
+          ...row,
+          itemData: [
+            ...row.itemData,
+            createEmptyInvoiceItem(),
+          ],
+        };
       })
     );
   };
@@ -367,6 +430,7 @@ function CreateInvoicesBatch() {
 
         const updatedItemData = row.itemData.map((item, iIndex) => {
           if (iIndex !== itemIndex) return item;
+
           return applyProductToInvoiceItem(item, product);
         });
 
@@ -411,6 +475,7 @@ function CreateInvoicesBatch() {
       }
 
       const provider = new BrowserProvider(window.ethereum);
+
       const contract = new ethers.Contract(
         address,
         ERC20_ABI,
@@ -434,8 +499,10 @@ function CreateInvoicesBatch() {
       if (!isCurrent()) return;
 
       console.error("Verification failed:", error);
+
       setVerifiedToken(null);
       setTokenVerificationState("error");
+
       toast.error(
         error?.message === "No Ethereum provider found"
           ? "No Ethereum provider found"
@@ -446,7 +513,9 @@ function CreateInvoicesBatch() {
 
   const handleInvoiceChange = (rowIndex, field, value) => {
     setInvoiceRows((prev) =>
-      prev.map((row, i) => (i === rowIndex ? { ...row, [field]: value } : row))
+      prev.map((row, i) =>
+        i === rowIndex ? { ...row, [field]: value } : row
+      )
     );
 
     if (field === "clientAddress") {
@@ -454,17 +523,17 @@ function CreateInvoicesBatch() {
         setClientAddressErrors((prev) => {
           const next = { ...prev };
           delete next[rowIndex];
+
           return next;
         });
       }
-    } else {
-      if (fieldErrors[`${rowIndex}_${field}`]) {
-        setFieldErrors((prev) => {
-          const next = { ...prev };
-          delete next[`${rowIndex}_${field}`];
-          return next;
-        });
-      }
+    } else if (fieldErrors[`${rowIndex}_${field}`]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[`${rowIndex}_${field}`];
+
+        return next;
+      });
     }
   };
 
@@ -473,16 +542,21 @@ function CreateInvoicesBatch() {
       ...options,
       ownerAddress: account.address,
     });
+
     setClientAddressErrors((prev) => {
       if (!error && !prev[rowIndex]) return prev;
+
       const next = { ...prev };
+
       if (error) {
         next[rowIndex] = error;
       } else {
         delete next[rowIndex];
       }
+
       return next;
     });
+
     return !error;
   };
 
@@ -500,13 +574,10 @@ function CreateInvoicesBatch() {
       setRowItemErrors(validation.itemErrors || {});
       setFieldErrors(validation.fieldErrors || {});
 
-      // eslint-disable-next-line no-unused-vars
-      const hasFieldErrors = Object.keys(validation.addressErrors || {}).length > 0 ||
-                             Object.keys(validation.totalErrors || {}).length > 0 ||
-                             Object.keys(validation.itemErrors || {}).length > 0 ||
-                             Object.keys(validation.fieldErrors || {}).length > 0;
+      toast.error(
+        validation.errorMessage || "Please fix the required fields"
+      );
 
-      toast.error(validation.errorMessage || "Please fix the required fields");
       return null;
     }
 
@@ -514,6 +585,7 @@ function CreateInvoicesBatch() {
     setRowTotalErrors({});
     setRowItemErrors({});
     setFieldErrors({});
+
     return { validInvoices: validation.validInvoices };
   };
 
@@ -539,7 +611,9 @@ function CreateInvoicesBatch() {
       const provider = new BrowserProvider(walletClient);
       const signer = await provider.getSigner();
 
-      const paymentToken = useCustomToken ? verifiedToken : selectedToken;
+      const paymentToken = useCustomToken
+        ? verifiedToken
+        : selectedToken;
 
       if (!paymentToken) {
         toast.error("Please select a payment token");
@@ -547,6 +621,7 @@ function CreateInvoicesBatch() {
       }
 
       let tokenDecimals;
+
       try {
         tokenDecimals = validateTokenDecimals(paymentToken.decimals);
       } catch {
@@ -558,17 +633,17 @@ function CreateInvoicesBatch() {
         invoiceRows,
         paymentToken
       );
+
       if (!validationResult) {
         return;
       }
+
       const { validInvoices } = validationResult;
 
       // Prepare batch arrays
       const tos = [];
       const amounts = [];
       const invoiceDataHashes = [];
-
-
 
       toast(`Processing ${validInvoices.length} invoices...`);
 
@@ -604,11 +679,10 @@ function CreateInvoicesBatch() {
             ...item,
             amount: getSafeLineAmountDisplay(item),
           })),
-          // Add batch metadata
           batchInfo: {
             batchId,
             batchSize: validInvoices.length,
-            index: index,
+            index,
             batchType: "user_created",
           },
         };
@@ -619,9 +693,11 @@ function CreateInvoicesBatch() {
         // encrypted over the relay once the batch is confirmed.
         const invoiceDataHash = computeInvoiceHash(invoicePayload);
 
-        // Add to batch arrays
+        invoiceDataHashes.push(invoiceDataHash);
         tos.push(row.clientAddress);
+
         let amountForContract;
+
         try {
           amountForContract = ethers.parseUnits(
             row.totalAmountDue.toString(),
@@ -629,28 +705,32 @@ function CreateInvoicesBatch() {
           );
         } catch {
           toast.error(
-            `Invoice #${index + 1} total exceeds ${tokenDecimals} decimals for ${paymentToken.symbol || "selected token"}`
+            `Invoice #${index + 1} total exceeds ${tokenDecimals} decimals for ${paymentToken.symbol || "selected token"
+            }`
           );
+
           return;
         }
 
         amounts.push(amountForContract);
-        invoiceDataHashes.push(invoiceDataHash);
       }
 
       toast.success("All invoices prepared successfully!");
       toast("Submitting batch transaction to blockchain...");
 
       // Send to contract
-      const contractAddress = import.meta.env[
-        `VITE_CONTRACT_ADDRESS_${chainId}`
-      ];
+      const contractAddress =
+        import.meta.env[`VITE_CONTRACT_ADDRESS_${chainId}`];
 
       if (!contractAddress) {
         throw new Error("Unsupported network");
       }
 
-      const contract = new Contract(contractAddress, ChainvoiceABI, signer);
+      const contract = new Contract(
+        contractAddress,
+        ChainvoiceABI,
+        signer
+      );
 
       const tx = await contract.createInvoicesBatch(
         tos,
@@ -660,65 +740,70 @@ function CreateInvoicesBatch() {
       );
 
       toast("Transaction submitted! Waiting for confirmation...");
+
       const receipt = await tx.wait();
 
       const iface = new ethers.Interface(ChainvoiceABI);
+
       // Keep the recipient alongside each id. Payloads are paired with events
-      // by position, and position is only meaningful if the recipient matches —
-      // pairing the wrong way round would encrypt one client's invoice to
-      // another client's key.
+      // by position, and position is only meaningful if the recipient matches.
       const created = [];
+
       for (const log of receipt.logs) {
         try {
           const parsed = iface.parseLog(log);
-          if (parsed?.name === 'InvoiceCreated') {
+
+          if (parsed?.name === "InvoiceCreated") {
             created.push({
               id: parsed.args[0].toString(),
               to: parsed.args[2].toLowerCase(),
             });
           }
         } catch {
-          // ignore
+          // Ignore logs that do not match the invoice event.
         }
       }
+
       const invoiceIds = created.map((c) => c.id);
 
       if (invoiceIds.length !== invoicePayloads.length) {
-        console.warn(`Expected ${invoicePayloads.length} InvoiceCreated events, got ${invoiceIds.length}`);
+        console.warn(
+          `Expected ${invoicePayloads.length} InvoiceCreated events, got ${invoiceIds.length}`
+        );
       }
 
-      // Deliver in bounded groups. A 30-invoice batch is 60 sequential round
-      // trips otherwise, all of it after the transaction has already confirmed,
-      // with the user watching a spinner. Kept small so the relay's per-IP rate
-      // limit is not the next thing to fail.
+      // Deliver in bounded groups.
       const DELIVERY_CONCURRENCY = 5;
-      let undelivered = 0;
 
+      let undelivered = 0;
       let unmatched = 0;
+
       const deliverOne = async (eventIndex) => {
-        const { id: invoiceId, to: eventTo } = created[eventIndex];
+        const {
+          id: invoiceId,
+          to: eventTo,
+        } = created[eventIndex];
+
         const payload = invoicePayloads[eventIndex];
+
         if (!payload) {
-          // The invoice exists on-chain but we have no payload to pair with it,
-          // so nothing is stored and nothing can be delivered. Silence here
-          // would hand the user a success toast for an invoice whose details
-          // were never captured.
           console.error(
             `Invoice ${invoiceId}: no local payload for this event; details not captured`
           );
+
           unmatched++;
           return;
         }
 
         const payloadTo = payload.client.address.toLowerCase();
+
         if (eventTo !== payloadTo) {
-          // Positions disagree with the chain. Encrypting to the wrong
-          // recipient would disclose the invoice, so store locally and let the
-          // sender resend rather than guess.
           console.error(
             `Invoice ${invoiceId}: event recipient ${eventTo} does not match payload recipient ${payloadTo}; skipping relay delivery`
           );
+
           undelivered++;
+
           try {
             await storeInvoice({
               invoiceId,
@@ -732,19 +817,24 @@ function CreateInvoicesBatch() {
               data: payload,
             });
           } catch (err) {
-            console.error(`Failed to store invoice ${invoiceId} locally:`, err);
+            console.error(
+              `Failed to store invoice ${invoiceId} locally:`,
+              err
+            );
           }
+
           return;
         }
 
-        // Delivery is best-effort and per-recipient: one client without a
-        // registered key must not stop the rest of the batch from arriving.
+        // Delivery is best-effort and per-recipient.
         let relayDelivered = false;
+
         try {
           const receiverPublicKey = await fetchPublicKeyFromChain(
             contract,
             payload.client.address
           );
+
           if (receiverPublicKey) {
             await sendEncryptedInvoice({
               invoiceData: payload,
@@ -754,6 +844,7 @@ function CreateInvoicesBatch() {
               chainId: account.chainId,
               invoiceId,
             });
+
             relayDelivered = true;
           }
         } catch (relayErr) {
@@ -762,7 +853,10 @@ function CreateInvoicesBatch() {
             relayErr
           );
         }
-        if (!relayDelivered) undelivered++;
+
+        if (!relayDelivered) {
+          undelivered++;
+        }
 
         try {
           await storeInvoice({
@@ -777,15 +871,28 @@ function CreateInvoicesBatch() {
             data: payload,
           });
         } catch (err) {
-          console.error(`Failed to store invoice ${invoiceId} locally:`, err);
+          console.error(
+            `Failed to store invoice ${invoiceId} locally:`,
+            err
+          );
         }
       };
 
-      for (let i = 0; i < created.length; i += DELIVERY_CONCURRENCY) {
+      for (
+        let i = 0;
+        i < created.length;
+        i += DELIVERY_CONCURRENCY
+      ) {
         const group = [];
-        for (let j = i; j < Math.min(i + DELIVERY_CONCURRENCY, created.length); j++) {
+
+        for (
+          let j = i;
+          j < Math.min(i + DELIVERY_CONCURRENCY, created.length);
+          j++
+        ) {
           group.push(deliverOne(j));
         }
+
         await Promise.all(group);
       }
 
@@ -803,12 +910,16 @@ function CreateInvoicesBatch() {
         );
       }
 
-      toast.success(t("createdToast", { count: validInvoices.length }));
+      toast.success(
+        t("createdToast", { count: validInvoices.length })
+      );
 
       setTimeout(() => navigate("/dashboard/sent"), 3000);
     } catch (err) {
       console.error("Batch creation failed:", err);
+
       const errorKey = getBatchCreateErrorKey(err);
+
       if (errorKey === "cancelled") {
         toast(t("errors.cancelled"), { icon: "✋" });
       } else {
@@ -822,13 +933,10 @@ function CreateInvoicesBatch() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Until IndexedDB has been read the profile is still the empty default,
-    // which is indistinguishable from having none — prompting here would ask a
-    // returning user to re-enter details they already saved.
+    // Wait until the saved profile has been loaded.
     if (profileLoading) return;
 
-    // The sender details are required on-chain, so an empty profile has to be
-    // filled in before submitting rather than silently sending blanks.
+    // Sender details are required before submitting invoices.
     if (!hasProfile) {
       setShowProfilePrompt(true);
       toast.error("Add your information before sending invoices");
@@ -837,24 +945,23 @@ function CreateInvoicesBatch() {
 
     // Rows added on another chain can exceed this chain's limit after a switch.
     const maxInvoices = getMaxInvoicesPerBatch(chainId);
+
     if (invoiceRows.length > maxInvoices) {
       toast.error(
-        `This network fits at most ${maxInvoices} invoices per batch. Remove ${
-          invoiceRows.length - maxInvoices
+        `This network fits at most ${maxInvoices} invoices per batch. Remove ${invoiceRows.length - maxInvoices
         } and send them in another batch.`
       );
+
       return;
     }
 
     await createInvoicesRequest();
   };
 
-  const totalBatchAmountWei = invoiceRows.reduce((sum, row) => {
-    return sum + ethers.parseUnits(
-      String(row.totalAmountDue || "0"),
-      INVOICE_DECIMALS
-    );
-  }, 0n);
+  // Calculate the batch total without floating-point arithmetic.
+  const totalBatchAmountWei = calculateBatchTotalWei(
+    invoiceRows.map((row) => row.totalAmountDue || "0")
+  );
 
   const totalBatchAmount = formatUnits(
     totalBatchAmountWei,
@@ -862,7 +969,9 @@ function CreateInvoicesBatch() {
   );
 
   const validInvoices = invoiceRows.filter(
-    (row) => row.clientAddress && parseFloat(row.totalAmountDue) > 0
+    (row) =>
+      row.clientAddress &&
+      parseFloat(row.totalAmountDue) > 0
   ).length;
 
   return (
@@ -884,19 +993,21 @@ function CreateInvoicesBatch() {
       </div>
 
       <div className={PAGE_CONTAINER}>
-        {/* Simple Header */}
+        {/* Header */}
         <div className={PAGE_HEADER}>
           <h2 className="text-2xl sm:text-3xl font-bold text-white mb-2">
             Create Multiple Invoices
           </h2>
+
           <p className="text-sm sm:text-base text-gray-300">
             Create a batch of invoices in a single transaction to save on gas
             fees
           </p>
+
           <SenderSummary className="mt-1" />
         </div>
 
-        {/* Clean Date Selection */}
+        {/* Date Selection */}
         <div className={cn(CARD, SECTION_GAP)}>
           <div className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-4 sm:gap-6">
             <div className="flex items-center space-x-3 w-full sm:w-auto">
@@ -904,6 +1015,7 @@ function CreateInvoicesBatch() {
                 <Label className="text-sm font-medium text-gray-700 mb-1">
                   Batch Size
                 </Label>
+
                 <div className="text-xl font-semibold text-gray-900">
                   {invoiceRows.length}
                 </div>
@@ -914,6 +1026,7 @@ function CreateInvoicesBatch() {
               <Label className="text-sm font-medium text-gray-700">
                 Issued Date
               </Label>
+
               <Button
                 variant="outline"
                 className="w-full sm:w-[220px] justify-start text-left font-normal"
@@ -927,6 +1040,7 @@ function CreateInvoicesBatch() {
               <Label className="text-sm font-medium text-gray-700">
                 Due Date
               </Label>
+
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -934,6 +1048,7 @@ function CreateInvoicesBatch() {
                     className="w-full sm:w-[220px] justify-start text-left font-normal"
                   >
                     <CalendarIcon className="mr-2 h-4 w-4" />
+
                     {dueDate ? (
                       format(dueDate, "PPP")
                     ) : (
@@ -941,7 +1056,11 @@ function CreateInvoicesBatch() {
                     )}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
+
+                <PopoverContent
+                  className="w-auto p-0"
+                  align="start"
+                >
                   <Calendar
                     mode="single"
                     selected={dueDate}
@@ -959,29 +1078,34 @@ function CreateInvoicesBatch() {
           </div>
         </div>
 
-        {/* Clean Summary Stats */}
+        {/* Summary Stats */}
         <div className="w-full bg-gray-800 text-white p-4 sm:p-6 rounded-lg mb-6 sm:mb-8 shadow-sm overflow-hidden">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6 text-center">
             <div>
               <div className="text-xl sm:text-2xl font-bold">
                 {invoiceRows.length}
               </div>
+
               <div className="text-gray-300 text-xs sm:text-sm">
                 Total Invoices
               </div>
             </div>
+
             <div>
               <div className="text-xl sm:text-2xl font-bold">
                 {validInvoices}
               </div>
+
               <div className="text-gray-300 text-xs sm:text-sm">
                 Valid Invoices
               </div>
             </div>
+
             <div>
               <div className="text-xl sm:text-2xl font-bold">
                 {formatInvoiceAmountDisplay(totalBatchAmount)}
               </div>
+
               <div className="text-gray-300 text-xs sm:text-sm">
                 Total Amount (
                 {useCustomToken
@@ -990,13 +1114,17 @@ function CreateInvoicesBatch() {
                 )
               </div>
             </div>
+
             <div>
               <div className="text-xl sm:text-2xl font-bold">
                 1
               </div>
+
               <div className="text-gray-300 text-xs sm:text-sm">
                 {validInvoices > 1
-                  ? t("transactionInsteadOf", { count: validInvoices })
+                  ? t("transactionInsteadOf", {
+                    count: validInvoices,
+                  })
                   : t("transaction")}
               </div>
             </div>
@@ -1004,7 +1132,7 @@ function CreateInvoicesBatch() {
         </div>
 
         <form onSubmit={handleSubmit}>
-          {/* Clean Token Selection */}
+          {/* Token Selection */}
           <div className={cn(CARD, SECTION_GAP)}>
             <h3 className="text-lg font-semibold text-gray-800 mb-4">
               Payment Currency
@@ -1027,21 +1155,27 @@ function CreateInvoicesBatch() {
                     <Label className="block text-sm font-medium text-gray-700 mb-2">
                       Choose from Available Tokens
                     </Label>
+
                     <TokenPicker
                       selected={selectedToken}
                       onSelect={async (token) => {
-                        const address = token.contract_address || token.address;
+                        const address =
+                          token.contract_address || token.address;
+
                         const isCurrent = beginTokenRequest();
+
                         const decimals = await resolveTokenDecimals(
                           address,
                           token.decimals
                         );
 
                         if (!isCurrent()) return false;
+
                         if (decimals === null) {
                           toast.error(
                             "Failed to fetch token decimals for selected token"
                           );
+
                           return false;
                         }
 
@@ -1052,7 +1186,9 @@ function CreateInvoicesBatch() {
                           logo: token.image,
                           decimals,
                         });
+
                         toast.success(`Selected ${token.symbol}`);
+
                         return true;
                       }}
                       chainId={account?.chainId || 1}
@@ -1070,10 +1206,12 @@ function CreateInvoicesBatch() {
                     <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
                       <div className="flex items-start gap-3">
                         <Coins className="w-5 h-5 text-blue-600 mt-1" />
+
                         <div>
                           <h4 className="font-medium text-blue-900 mb-1">
                             Custom Token Setup
                           </h4>
+
                           <p className="text-sm text-blue-700">
                             Enter the contract address of the ERC-20 token you
                             want to use.
@@ -1087,8 +1225,11 @@ function CreateInvoicesBatch() {
                       value={customTokenAddress}
                       onChange={(e) => {
                         beginTokenRequest();
+
                         const address = e.target.value;
+
                         setCustomTokenAddress(address);
+
                         if (!address || !ethers.isAddress(address)) {
                           setTokenVerificationState("idle");
                           setVerifiedToken(null);
@@ -1103,27 +1244,34 @@ function CreateInvoicesBatch() {
                     {tokenVerificationState === "verifying" && (
                       <div className="flex items-center gap-2 p-3 bg-yellow-50 rounded-lg border border-yellow-200 mt-3">
                         <Loader2 className="h-4 w-4 animate-spin text-yellow-600" />
+
                         <span className="text-yellow-700 text-sm">
                           Verifying token contract...
                         </span>
                       </div>
                     )}
 
-                    {tokenVerificationState === "success" && verifiedToken && (
-                      <div className="mt-3">
-                        <CustomTokenDetails token={verifiedToken} />
-                        <TokenIntegrationRequest address={customTokenAddress} />
-                      </div>
-                    )}
+                    {tokenVerificationState === "success" &&
+                      verifiedToken && (
+                        <div className="mt-3">
+                          <CustomTokenDetails token={verifiedToken} />
+
+                          <TokenIntegrationRequest
+                            address={customTokenAddress}
+                          />
+                        </div>
+                      )}
 
                     {tokenVerificationState === "error" && (
                       <div className="bg-red-50 p-3 rounded-lg border border-red-200 mt-3">
                         <div className="flex items-center gap-2">
                           <XCircle className="h-5 w-5 text-red-500" />
+
                           <div>
                             <p className="text-sm text-red-600 font-medium">
                               Token verification failed
                             </p>
+
                             <p className="text-xs text-red-500 mt-1">
                               Please check the contract address and try again.
                             </p>
@@ -1137,25 +1285,32 @@ function CreateInvoicesBatch() {
             </div>
           </div>
 
-          {/* Clean Invoice Rows */}
+          {/* Invoice Rows */}
           <div className="w-full mb-6 sm:mb-8 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold text-white">Invoices</h3>
+              <h3 className="text-xl font-bold text-white">
+                Invoices
+              </h3>
+
               <Button
                 type="button"
                 onClick={addInvoiceRow}
-                disabled={invoiceRows.length >= getMaxInvoicesPerBatch(chainId)}
+                disabled={
+                  invoiceRows.length >= getMaxInvoicesPerBatch(chainId)
+                }
                 className="bg-green-600 hover:bg-green-700 text-white flex items-center gap-2"
               >
                 <PlusIcon className="w-4 h-4" />
                 Add Invoice
               </Button>
             </div>
+
             {invoiceRows.length >= getMaxInvoicesPerBatch(chainId) && (
               <p className="text-sm text-amber-400">
-                A batch can hold at most {getMaxInvoicesPerBatch(chainId)} invoices so
-                the transaction fits in a block. Submit this batch, then create
-                another for the rest.
+                A batch can hold at most{" "}
+                {getMaxInvoicesPerBatch(chainId)} invoices so the transaction
+                fits in a block. Submit this batch, then create another for
+                the rest.
               </p>
             )}
 
@@ -1164,7 +1319,7 @@ function CreateInvoicesBatch() {
                 key={rowIndex}
                 className="border border-gray-200 rounded-lg bg-white shadow-sm"
               >
-                {/* Clean Invoice Header */}
+                {/* Invoice Header */}
                 <div
                   className={cn(
                     "flex items-center justify-between p-4 cursor-pointer transition-colors",
@@ -1184,10 +1339,13 @@ function CreateInvoicesBatch() {
                     ) : (
                       <ChevronRight className="w-5 h-5 text-gray-500" />
                     )}
+
                     <span className="font-semibold text-gray-800">
                       Invoice #{rowIndex + 1}
                     </span>
-                    {row.clientAddress && parseFloat(row.totalAmountDue) > 0 ? (
+
+                    {row.clientAddress &&
+                      parseFloat(row.totalAmountDue) > 0 ? (
                       <CheckCircle2 className="w-4 h-4 text-green-500" />
                     ) : (
                       <AlertTriangle className="w-4 h-4 text-yellow-500" />
@@ -1199,11 +1357,12 @@ function CreateInvoicesBatch() {
                       <div className="text-sm text-gray-500">
                         {row.clientAddress
                           ? `${row.clientAddress.slice(
-                              0,
-                              8
-                            )}...${row.clientAddress.slice(-6)}`
+                            0,
+                            8
+                          )}...${row.clientAddress.slice(-6)}`
                           : "No client"}
                       </div>
+
                       <div className="font-semibold text-gray-800">
                         {formatInvoiceAmountDisplay(row.totalAmountDue)}{" "}
                         {useCustomToken
@@ -1211,6 +1370,7 @@ function CreateInvoicesBatch() {
                           : selectedToken?.symbol || "TOKEN"}
                       </div>
                     </div>
+
                     {invoiceRows.length > 1 && (
                       <Button
                         type="button"
@@ -1228,72 +1388,137 @@ function CreateInvoicesBatch() {
                   </div>
                 </div>
 
-                {/* Clean Invoice Content */}
+                {/* Invoice Content */}
                 {expandedInvoice === rowIndex && (
                   <div className="p-6">
-                    {/* Clean Client Information */}
+                    {/* Client Information */}
                     <div className="w-full border border-gray-200 p-3 sm:p-4 rounded-lg bg-gray-50 mb-4 sm:mb-6 overflow-hidden">
                       <h4 className="text-md font-semibold mb-4 text-gray-800">
                         Client Information
                       </h4>
+
                       <div className="mb-4">
                         <Label className="text-sm font-medium text-gray-700 mb-2 block">
-                          Client Wallet Address <span className="text-red-500">*</span>
+                          Client Wallet Address{" "}
+                          <span className="text-red-500">*</span>
                         </Label>
+
                         <Input
                           placeholder="Client Wallet Address"
-                          className={`w-full bg-white border-gray-300 text-black ${clientAddressErrors[rowIndex] ? "border-red-500" : ""}`}
+                          className={`w-full bg-white border-gray-300 text-black ${clientAddressErrors[rowIndex]
+                              ? "border-red-500"
+                              : ""
+                            }`}
                           value={row.clientAddress}
-                          onChange={(e) => handleInvoiceChange(rowIndex, "clientAddress", e.target.value)}
-                          onBlur={(e) => validateClientAddress(rowIndex, e.target.value)}
+                          onChange={(e) =>
+                            handleInvoiceChange(
+                              rowIndex,
+                              "clientAddress",
+                              e.target.value
+                            )
+                          }
+                          onBlur={(e) =>
+                            validateClientAddress(
+                              rowIndex,
+                              e.target.value
+                            )
+                          }
                         />
+
                         {clientAddressErrors[rowIndex] && (
                           <div className="mt-2 flex items-center gap-2 text-sm text-red-600">
                             <AlertCircle className="h-4 w-4" />
-                            <span>{clientAddressErrors[rowIndex]}</span>
+                            <span>
+                              {clientAddressErrors[rowIndex]}
+                            </span>
                           </div>
                         )}
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <Label className="text-sm font-medium text-gray-700">First Name <span className="text-red-500">*</span></Label>
+                          <Label className="text-sm font-medium text-gray-700">
+                            First Name{" "}
+                            <span className="text-red-500">*</span>
+                          </Label>
+
                           <Input
                             placeholder="Client First Name"
-                            className={`w-full mt-1 border-gray-300 text-black ${fieldErrors[`${rowIndex}_clientFname`] ? "border-red-500" : ""}`}
+                            className={`w-full mt-1 border-gray-300 text-black ${fieldErrors[`${rowIndex}_clientFname`]
+                                ? "border-red-500"
+                                : ""
+                              }`}
                             value={row.clientFname}
-                            onChange={(e) => handleInvoiceChange(rowIndex, "clientFname", e.target.value)}
+                            onChange={(e) =>
+                              handleInvoiceChange(
+                                rowIndex,
+                                "clientFname",
+                                e.target.value
+                              )
+                            }
                           />
+
                           {fieldErrors[`${rowIndex}_clientFname`] && (
-                            <div className="text-red-600 text-xs mt-1">{fieldErrors[`${rowIndex}_clientFname`]}</div>
+                            <div className="text-red-600 text-xs mt-1">
+                              {fieldErrors[`${rowIndex}_clientFname`]}
+                            </div>
                           )}
                         </div>
+
                         <div>
-                          <Label className="text-sm font-medium text-gray-700">Last Name</Label>
+                          <Label className="text-sm font-medium text-gray-700">
+                            Last Name
+                          </Label>
+
                           <Input
                             placeholder="Client Last Name"
                             className="w-full mt-1 border-gray-300 text-black"
                             value={row.clientLname}
-                            onChange={(e) => handleInvoiceChange(rowIndex, "clientLname", e.target.value)}
+                            onChange={(e) =>
+                              handleInvoiceChange(
+                                rowIndex,
+                                "clientLname",
+                                e.target.value
+                              )
+                            }
                           />
                         </div>
+
                         <div>
-                          <Label className="text-sm font-medium text-gray-700">Email <span className="text-red-500">*</span></Label>
+                          <Label className="text-sm font-medium text-gray-700">
+                            Email{" "}
+                            <span className="text-red-500">*</span>
+                          </Label>
+
                           <Input
                             type="email"
                             placeholder="client@example.com"
-                            className={`w-full mt-1 border-gray-300 text-black ${fieldErrors[`${rowIndex}_clientEmail`] ? "border-red-500" : ""}`}
+                            className={`w-full mt-1 border-gray-300 text-black ${fieldErrors[`${rowIndex}_clientEmail`]
+                                ? "border-red-500"
+                                : ""
+                              }`}
                             value={row.clientEmail}
-                            onChange={(e) => handleInvoiceChange(rowIndex, "clientEmail", e.target.value)}
+                            onChange={(e) =>
+                              handleInvoiceChange(
+                                rowIndex,
+                                "clientEmail",
+                                e.target.value
+                              )
+                            }
                           />
+
                           {fieldErrors[`${rowIndex}_clientEmail`] && (
-                            <div className="text-red-600 text-xs mt-1">{fieldErrors[`${rowIndex}_clientEmail`]}</div>
+                            <div className="text-red-600 text-xs mt-1">
+                              {fieldErrors[`${rowIndex}_clientEmail`]}
+                            </div>
                           )}
                         </div>
+
                         <div>
                           <Label className="text-sm font-medium text-gray-700">
                             Country
                           </Label>
+
                           <div className="mt-1">
                             <CountryPicker
                               value={row.clientCountry}
@@ -1313,7 +1538,7 @@ function CreateInvoicesBatch() {
                       </div>
                     </div>
 
-                    {/* Clean Invoice Items */}
+                    {/* Invoice Items */}
                     <div className="w-full bg-white rounded-lg border border-gray-200">
                       <div className="bg-gray-100 px-4 py-3 rounded-t-lg">
                         <h4 className="font-semibold text-gray-800">
@@ -1321,64 +1546,108 @@ function CreateInvoicesBatch() {
                         </h4>
                       </div>
 
-                      <div className="hidden md:grid bg-gray-50 text-gray-700 py-3 px-4 font-medium text-sm border-b items-center" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
-                        <div className="col-span-4">DESCRIPTION</div>
-                        <div className="col-span-1">QTY</div>
-                        <div className="col-span-2">UNIT PRICE</div>
+                      <div
+                        className="hidden md:grid bg-gray-50 text-gray-700 py-3 px-4 font-medium text-sm border-b items-center"
+                        style={{
+                          gridTemplateColumns:
+                            "repeat(16, minmax(0, 1fr))",
+                        }}
+                      >
+                        <div className="col-span-4">
+                          DESCRIPTION
+                        </div>
+
+                        <div className="col-span-1">
+                          QTY
+                        </div>
+
+                        <div className="col-span-2">
+                          UNIT PRICE
+                        </div>
+
                         <div className="col-span-3">
                           <div className="flex flex-row gap-1 items-center whitespace-nowrap">
                             DISCOUNT
+
                             <AmountTypeToggle
-                              value={row.itemData[0]?.discountType || "amount"}
+                              value={
+                                row.itemData[0]?.discountType || "amount"
+                              }
                               onChange={(newType) => {
                                 setInvoiceRows((prev) =>
                                   prev.map((r, ri) => {
-                                    if (ri === rowIndex) {
-                                      return {
-                                        ...r,
-                                        itemData: r.itemData.map((item) => {
-                                          const updated = { ...item, discountType: newType };
-                                          const { valid } = getLineAmountDetails(updated);
-                                          updated.amount = valid ? getSafeLineAmountDisplay(updated) : "";
-                                          return updated;
-                                        })
-                                      };
-                                    }
-                                    return r;
+                                    if (ri !== rowIndex) return r;
+
+                                    return {
+                                      ...r,
+                                      itemData: r.itemData.map((item) => {
+                                        const updated = {
+                                          ...item,
+                                          discountType: newType,
+                                        };
+
+                                        const { valid } =
+                                          getLineAmountDetails(updated);
+
+                                        updated.amount = valid
+                                          ? getSafeLineAmountDisplay(updated)
+                                          : "";
+
+                                        return updated;
+                                      }),
+                                    };
                                   })
                                 );
                               }}
                             />
                           </div>
                         </div>
+
                         <div className="col-span-3">
                           <div className="flex flex-row gap-1 items-center whitespace-nowrap">
                             TAX
+
                             <AmountTypeToggle
-                              value={row.itemData[0]?.taxType || "percentage"}
+                              value={
+                                row.itemData[0]?.taxType || "percentage"
+                              }
                               onChange={(newType) => {
                                 setInvoiceRows((prev) =>
                                   prev.map((r, ri) => {
-                                    if (ri === rowIndex) {
-                                      return {
-                                        ...r,
-                                        itemData: r.itemData.map((item) => {
-                                          const updated = { ...item, taxType: newType };
-                                          const { valid } = getLineAmountDetails(updated);
-                                          updated.amount = valid ? getSafeLineAmountDisplay(updated) : "";
-                                          return updated;
-                                        })
-                                      };
-                                    }
-                                    return r;
+                                    if (ri !== rowIndex) return r;
+
+                                    return {
+                                      ...r,
+                                      itemData: r.itemData.map((item) => {
+                                        const updated = {
+                                          ...item,
+                                          taxType: newType,
+                                        };
+
+                                        const { valid } =
+                                          getLineAmountDetails(updated);
+
+                                        updated.amount = valid
+                                          ? getSafeLineAmountDisplay(updated)
+                                          : "";
+
+                                        return updated;
+                                      }),
+                                    };
                                   })
                                 );
                               }}
                             />
                           </div>
                         </div>
-                        <div className="col-span-2">AMOUNT</div>
-                        <div className="col-span-1">ACTION</div>
+
+                        <div className="col-span-2">
+                          AMOUNT
+                        </div>
+
+                        <div className="col-span-1">
+                          ACTION
+                        </div>
                       </div>
 
                       <div className="p-2 sm:p-4">
@@ -1386,169 +1655,321 @@ function CreateInvoicesBatch() {
                           <div
                             className="flex flex-col md:grid gap-3 md:gap-2 items-start py-3 px-4 border-b border-gray-100 last:border-0 relative"
                             style={{
-                              gridTemplateColumns: 'repeat(16, minmax(0, 1fr))',
-                              zIndex: Math.max(1, row.itemData.length - itemIndex)
+                              gridTemplateColumns:
+                                "repeat(16, minmax(0, 1fr))",
+                              zIndex: Math.max(
+                                1,
+                                row.itemData.length - itemIndex
+                              ),
                             }}
                             key={item.id}
                           >
                             <div className="md:col-span-4 w-full">
                               <label className="text-xs font-medium text-gray-600 mb-1 block md:hidden">
-                                Description <span className="text-red-500">*</span>
+                                Description{" "}
+                                <span className="text-red-500">*</span>
                               </label>
+
                               <ProductAutocompleteInput
-                                inputRef={(el) => (itemRefs.current[`${rowIndex}-${itemIndex}`] = el)}
+                                inputRef={(el) =>
+                                (itemRefs.current[
+                                  `${rowIndex}-${itemIndex}`
+                                ] = el)
+                                }
                                 placeholder="Enter Description"
-                                className={`w-full border-gray-300 text-black ${rowItemErrors[`${rowIndex}_${itemIndex}`]?.description ? "border-red-500" : ""}`}
+                                className={`w-full border-gray-300 text-black ${rowItemErrors[
+                                    `${rowIndex}_${itemIndex}`
+                                  ]?.description
+                                    ? "border-red-500"
+                                    : ""
+                                  }`}
                                 name="description"
                                 value={item.description}
                                 onChange={(e) =>
-                                  handleItemData(e, rowIndex, itemIndex)
+                                  handleItemData(
+                                    e,
+                                    rowIndex,
+                                    itemIndex
+                                  )
                                 }
                                 onSelectProduct={(product) =>
-                                  handleProductSelect(product, rowIndex, itemIndex)
+                                  handleProductSelect(
+                                    product,
+                                    rowIndex,
+                                    itemIndex
+                                  )
                                 }
                                 catalogMetadata={catalogMetadata}
                               />
-                                {rowItemErrors[`${rowIndex}_${itemIndex}`]?.description && (
-                                  <div className="mt-1 flex items-center gap-1 text-xs text-red-600"><AlertCircle className="h-3 w-3 shrink-0" /><span>{rowItemErrors[`${rowIndex}_${itemIndex}`].description}</span></div>
+
+                              {rowItemErrors[
+                                `${rowIndex}_${itemIndex}`
+                              ]?.description && (
+                                  <div className="mt-1 flex items-center gap-1 text-xs text-red-600">
+                                    <AlertCircle className="h-3 w-3 shrink-0" />
+                                    <span>
+                                      {
+                                        rowItemErrors[
+                                          `${rowIndex}_${itemIndex}`
+                                        ].description
+                                      }
+                                    </span>
+                                  </div>
                                 )}
-                              </div>
+                            </div>
+
                             <div className="grid grid-cols-2 gap-2 md:contents">
                               <div className="md:col-span-1">
                                 <label className="text-xs font-medium text-gray-600 mb-1 block md:hidden">
-                                  Qty <span className="text-red-500">*</span>
+                                  Qty{" "}
+                                  <span className="text-red-500">*</span>
                                 </label>
+
                                 <Input
                                   type="number"
                                   placeholder="0"
-                                  className={`w-full border-gray-300 text-black ${rowItemErrors[`${rowIndex}_${itemIndex}`]?.qty ? "border-red-500" : ""}`}
+                                  className={`w-full border-gray-300 text-black ${rowItemErrors[
+                                      `${rowIndex}_${itemIndex}`
+                                    ]?.qty
+                                      ? "border-red-500"
+                                      : ""
+                                    }`}
                                   name="qty"
                                   min="0"
                                   step="any"
                                   value={item.qty}
                                   onChange={(e) =>
-                                    handleItemData(e, rowIndex, itemIndex)
+                                    handleItemData(
+                                      e,
+                                      rowIndex,
+                                      itemIndex
+                                    )
                                   }
                                 />
-                                {rowItemErrors[`${rowIndex}_${itemIndex}`]?.qty && (
-                                  <div className="mt-1 flex items-center gap-1 text-xs text-red-600"><AlertCircle className="h-3 w-3 shrink-0" /><span>{rowItemErrors[`${rowIndex}_${itemIndex}`].qty}</span></div>
-                                )}
+
+                                {rowItemErrors[
+                                  `${rowIndex}_${itemIndex}`
+                                ]?.qty && (
+                                    <div className="mt-1 flex items-center gap-1 text-xs text-red-600">
+                                      <AlertCircle className="h-3 w-3 shrink-0" />
+                                      <span>
+                                        {
+                                          rowItemErrors[
+                                            `${rowIndex}_${itemIndex}`
+                                          ].qty
+                                        }
+                                      </span>
+                                    </div>
+                                  )}
                               </div>
+
                               <div className="md:col-span-2">
                                 <label className="text-xs font-medium text-gray-600 mb-1 block md:hidden">
-                                  Unit Price <span className="text-red-500">*</span>
+                                  Unit Price{" "}
+                                  <span className="text-red-500">*</span>
                                 </label>
+
                                 <Input
                                   type="number"
                                   placeholder="0"
-                                  className={`w-full border-gray-300 text-black ${rowItemErrors[`${rowIndex}_${itemIndex}`]?.unitPrice ? "border-red-500" : ""}`}
+                                  className={`w-full border-gray-300 text-black ${rowItemErrors[
+                                      `${rowIndex}_${itemIndex}`
+                                    ]?.unitPrice
+                                      ? "border-red-500"
+                                      : ""
+                                    }`}
                                   name="unitPrice"
                                   min="0"
                                   step="any"
                                   value={item.unitPrice}
                                   onChange={(e) =>
-                                    handleItemData(e, rowIndex, itemIndex)
+                                    handleItemData(
+                                      e,
+                                      rowIndex,
+                                      itemIndex
+                                    )
                                   }
                                 />
-                                {rowItemErrors[`${rowIndex}_${itemIndex}`]?.unitPrice && (
-                                  <div className="mt-1 flex items-center gap-1 text-xs text-red-600"><AlertCircle className="h-3 w-3 shrink-0" /><span>{rowItemErrors[`${rowIndex}_${itemIndex}`].unitPrice}</span></div>
-                                )}
+
+                                {rowItemErrors[
+                                  `${rowIndex}_${itemIndex}`
+                                ]?.unitPrice && (
+                                    <div className="mt-1 flex items-center gap-1 text-xs text-red-600">
+                                      <AlertCircle className="h-3 w-3 shrink-0" />
+                                      <span>
+                                        {
+                                          rowItemErrors[
+                                            `${rowIndex}_${itemIndex}`
+                                          ].unitPrice
+                                        }
+                                      </span>
+                                    </div>
+                                  )}
                               </div>
                             </div>
+
                             <div className="grid grid-cols-2 gap-2 md:contents">
                               <div className="md:col-span-3">
                                 <label className="text-xs font-medium text-gray-600 mb-1 flex items-center justify-between md:hidden">
                                   Discount
+
                                   <AmountTypeToggle
-                                    value={item.discountType || "amount"}
+                                    value={
+                                      item.discountType || "amount"
+                                    }
                                     onChange={(newType) => {
                                       setInvoiceRows((prev) =>
                                         prev.map((r, ri) => {
-                                          if (ri === rowIndex) {
-                                            return {
-                                              ...r,
-                                              itemData: r.itemData.map((it, idx) => {
-                                                if (idx !== itemIndex) return it;
-                                                const updated = { ...it, discountType: newType };
-                                                const { valid } = getLineAmountDetails(updated);
-                                                updated.amount = valid ? getSafeLineAmountDisplay(updated) : "";
+                                          if (ri !== rowIndex) return r;
+
+                                          return {
+                                            ...r,
+                                            itemData: r.itemData.map(
+                                              (it, idx) => {
+                                                if (idx !== itemIndex) {
+                                                  return it;
+                                                }
+
+                                                const updated = {
+                                                  ...it,
+                                                  discountType: newType,
+                                                };
+
+                                                const { valid } =
+                                                  getLineAmountDetails(
+                                                    updated
+                                                  );
+
+                                                updated.amount = valid
+                                                  ? getSafeLineAmountDisplay(
+                                                    updated
+                                                  )
+                                                  : "";
+
                                                 return updated;
-                                              })
-                                            };
-                                          }
-                                          return r;
+                                              }
+                                            ),
+                                          };
                                         })
                                       );
                                     }}
                                   />
                                 </label>
+
                                 <Input
                                   type="number"
-                                  placeholder={item.discountType === "percentage" ? "0" : "Flat amount"}
+                                  placeholder={
+                                    item.discountType === "percentage"
+                                      ? "0"
+                                      : "Flat amount"
+                                  }
                                   className="w-full border-gray-300 text-black"
                                   name="discount"
                                   min="0"
                                   step="any"
                                   value={item.discount}
                                   onChange={(e) =>
-                                    handleItemData(e, rowIndex, itemIndex)
+                                    handleItemData(
+                                      e,
+                                      rowIndex,
+                                      itemIndex
+                                    )
                                   }
                                   onKeyDown={(e) => {
-                                    if (['e', 'E', '+', '-'].includes(e.key)) {
+                                    if (
+                                      ["e", "E", "+", "-"].includes(e.key)
+                                    ) {
                                       e.preventDefault();
                                     }
                                   }}
                                 />
                               </div>
+
                               <div className="md:col-span-3">
                                 <label className="text-xs font-medium text-gray-600 mb-1 flex items-center justify-between md:hidden">
                                   Tax
+
                                   <AmountTypeToggle
-                                    value={item.taxType || "percentage"}
+                                    value={
+                                      item.taxType || "percentage"
+                                    }
                                     onChange={(newType) => {
                                       setInvoiceRows((prev) =>
                                         prev.map((r, ri) => {
-                                          if (ri === rowIndex) {
-                                            return {
-                                              ...r,
-                                              itemData: r.itemData.map((it, idx) => {
-                                                if (idx !== itemIndex) return it;
-                                                const updated = { ...it, taxType: newType };
-                                                const { valid } = getLineAmountDetails(updated);
-                                                updated.amount = valid ? getSafeLineAmountDisplay(updated) : "";
+                                          if (ri !== rowIndex) return r;
+
+                                          return {
+                                            ...r,
+                                            itemData: r.itemData.map(
+                                              (it, idx) => {
+                                                if (idx !== itemIndex) {
+                                                  return it;
+                                                }
+
+                                                const updated = {
+                                                  ...it,
+                                                  taxType: newType,
+                                                };
+
+                                                const { valid } =
+                                                  getLineAmountDetails(
+                                                    updated
+                                                  );
+
+                                                updated.amount = valid
+                                                  ? getSafeLineAmountDisplay(
+                                                    updated
+                                                  )
+                                                  : "";
+
                                                 return updated;
-                                              })
-                                            };
-                                          }
-                                          return r;
+                                              }
+                                            ),
+                                          };
                                         })
                                       );
                                     }}
                                   />
                                 </label>
+
                                 <Input
                                   type="number"
-                                  placeholder={item.taxType === "amount" ? "Flat amount" : "0"}
+                                  placeholder={
+                                    item.taxType === "amount"
+                                      ? "Flat amount"
+                                      : "0"
+                                  }
                                   className="w-full border-gray-300 text-black"
                                   name="tax"
                                   min="0"
                                   step="any"
                                   value={item.tax}
                                   onChange={(e) =>
-                                    handleItemData(e, rowIndex, itemIndex)
+                                    handleItemData(
+                                      e,
+                                      rowIndex,
+                                      itemIndex
+                                    )
                                   }
                                 />
                               </div>
                             </div>
+
                             <div className="flex items-center justify-between md:contents">
                               <div className="md:col-span-2 flex-1">
                                 <label className="text-xs font-medium text-gray-600 mb-1 block md:hidden">
                                   Amount
                                 </label>
+
                                 <div className="bg-gray-100 px-3 py-2 rounded border text-gray-700 font-mono text-sm">
-                                  {item.amount === "" ? "-" : formatInvoiceAmountDisplay(item.amount)}
+                                  {item.amount === ""
+                                    ? "-"
+                                    : formatInvoiceAmountDisplay(
+                                      item.amount
+                                    )}
                                 </div>
                               </div>
+
                               <div className="md:col-span-1 flex justify-center md:justify-center">
                                 {row.itemData.length > 1 && (
                                   <Button
@@ -1559,15 +1980,15 @@ function CreateInvoicesBatch() {
                                     onClick={() => {
                                       setInvoiceRows((prev) =>
                                         prev.map((r, ri) => {
-                                          if (ri === rowIndex) {
-                                            return {
-                                              ...r,
-                                              itemData: r.itemData.filter(
-                                                (_, ii) => ii !== itemIndex
-                                              ),
-                                            };
-                                          }
-                                          return r;
+                                          if (ri !== rowIndex) return r;
+
+                                          return {
+                                            ...r,
+                                            itemData: r.itemData.filter(
+                                              (_, ii) =>
+                                                ii !== itemIndex
+                                            ),
+                                          };
                                         })
                                       );
                                     }}
@@ -1581,6 +2002,7 @@ function CreateInvoicesBatch() {
                         ))}
                       </div>
 
+                      {/* Invoice Total */}
                       <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 p-3 sm:p-4 bg-gray-50 border-t">
                         <Button
                           type="button"
@@ -1596,17 +2018,24 @@ function CreateInvoicesBatch() {
                             <span className="font-medium text-gray-700 text-sm sm:text-base">
                               Total:
                             </span>
+
                             <span className="font-bold text-base sm:text-lg text-gray-900">
-                              {formatInvoiceAmountDisplay(row.totalAmountDue)}{" "}
+                              {formatInvoiceAmountDisplay(
+                                row.totalAmountDue
+                              )}{" "}
                               {useCustomToken
                                 ? verifiedToken?.symbol || "TOKEN"
                                 : selectedToken?.symbol || "TOKEN"}
                             </span>
                           </div>
+
                           {rowTotalErrors[rowIndex] && (
                             <div className="flex items-center gap-1.5 mt-1 text-red-600">
                               <AlertCircle className="w-4 h-4" />
-                              <span className="text-sm font-medium">{rowTotalErrors[rowIndex]}</span>
+
+                              <span className="text-sm font-medium">
+                                {rowTotalErrors[rowIndex]}
+                              </span>
                             </div>
                           )}
                         </div>
@@ -1618,18 +2047,22 @@ function CreateInvoicesBatch() {
             ))}
           </div>
 
-          {/* Clean Form Actions */}
+          {/* Form Actions */}
           <div className="flex justify-center px-4">
             <Button
               className="bg-green-600 hover:bg-green-700 w-full sm:w-auto px-6 sm:px-8 py-3 text-white text-base sm:text-lg font-semibold"
               type="submit"
               disabled={
-                loading || profileLoading || !isConnected || validInvoices === 0
+                loading ||
+                profileLoading ||
+                !isConnected ||
+                validInvoices === 0
               }
             >
               {loading ? (
                 <div className="flex items-center justify-center gap-2">
                   <Loader2 className="animate-spin h-4 w-4 sm:h-5 sm:w-5" />
+
                   <span className="text-sm sm:text-base">
                     Creating {validInvoices} Invoices...
                   </span>
@@ -1637,6 +2070,7 @@ function CreateInvoicesBatch() {
               ) : (
                 <div className="flex items-center justify-center gap-2">
                   <Receipt className="w-4 h-4 sm:w-5 sm:h-5" />
+
                   <span className="text-sm sm:text-base">
                     Create {validInvoices} Invoices (Batch)
                   </span>
@@ -1649,9 +2083,10 @@ function CreateInvoicesBatch() {
             <div className="flex justify-center mt-4 px-4">
               <div className="bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded-lg flex items-center gap-2 text-sm">
                 <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+
                 <span>
-                  Please add at least one valid invoice with client address and
-                  items
+                  Please add at least one valid invoice with client address
+                  and items
                 </span>
               </div>
             </div>
