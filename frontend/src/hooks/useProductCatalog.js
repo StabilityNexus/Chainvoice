@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { del, get, set } from 'idb-keyval';
 import Papa from 'papaparse';
+import { isValidProductName } from '../utils/productCatalog';
 
 const CATALOG_KEY = 'chainvoice_product_catalog';
 const LAST_URL_KEY = 'chainvoice_product_catalog_last_url';
@@ -59,6 +60,11 @@ const normalizeRows = (rows) => {
 
   if (!hasRequired) {
     throw new Error("Missing required fields: 'name' (or 'description') and 'price' (or 'unit_price') in one or more rows");
+  }
+
+  const invalidNameIndex = normalizedData.findIndex((row) => !isValidProductName(row.name));
+  if (invalidNameIndex !== -1) {
+    throw new Error(`Invalid product name in row ${invalidNameIndex + 1}: 'name' (or 'description') must be non-empty text`);
   }
 
   const isPlainDecimal = (value) =>
@@ -302,7 +308,8 @@ export const useProductCatalog = () => {
     try {
       parsedData = parseAndNormalizeJSON(text);
     } catch (jsonErr) {
-      if (jsonErr.message.includes('JSON must be an array') || jsonErr.message.includes('Missing required fields')) {
+      // Only try CSV when the response is not JSON. Preserve JSON validation errors.
+      if (!(jsonErr instanceof SyntaxError)) {
         throw jsonErr;
       }
       parsedData = await parseAndNormalizeCSV(text);

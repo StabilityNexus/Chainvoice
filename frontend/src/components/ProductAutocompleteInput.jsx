@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Input } from '@/components/ui/input';
+import { isValidProductName } from '@/utils/productCatalog';
 
 const PAGE_SIZE = 12;
 const DEBOUNCE_MS = 250;
@@ -47,8 +48,16 @@ export default function ProductAutocompleteInput({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const catalogData = catalogMetadata?.data;
-  const hasCatalog = Array.isArray(catalogData) && catalogData.length > 0;
+  const storedData = catalogMetadata?.data;
+  // Older imports may contain non-text names. Keep them out of rendering and selection.
+  const catalogData = useMemo(
+    () => Array.isArray(storedData)
+      ? storedData.filter((product) => isValidProductName(product?.name || product?.description))
+      : [],
+    [storedData],
+  );
+  const skippedCount = Array.isArray(storedData) ? storedData.length - catalogData.length : 0;
+  const hasCatalog = catalogData.length > 0;
 
   useEffect(() => {
     if (!hasCatalog) {
@@ -172,6 +181,11 @@ export default function ProductAutocompleteInput({
         aria-controls={listId.current}
         aria-activedescendant={activeIndex >= 0 ? `${listId.current}-option-${activeIndex}` : undefined}
       />
+      {showSuggestions && skippedCount > 0 && (
+        <p role="status" className="mt-1 text-xs text-muted-foreground">
+          Some catalog products have invalid names and were skipped. Replace or clear your catalog in Settings.
+        </p>
+      )}
       {showSuggestions && suggestions.length > 0 && (
         <ul
           id={listId.current}
