@@ -180,10 +180,7 @@ function CreateInvoice() {
 
   const [totalAmountDue, setTotalAmountDue] = useState(0);
 
-  /**
-   * Fetches ERC-20 token symbol, name, and decimals.
-   * Reads through the public RPC of chainIdForTokens, so it works without a connected wallet.
-   */
+  /** Fetches ERC-20 symbol, name and decimals via the public RPC of chainIdForTokens. */
   const verifyToken = useCallback(async (address) => {
     const isCurrent = beginTokenRequest();
 

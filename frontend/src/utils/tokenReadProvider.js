@@ -13,21 +13,14 @@ export const CHAIN_ID_TO_PUBLIC_RPC = {
   5115: "https://rpc.testnet.citrea.xyz",
 };
 
-/**
- * The chain to read tokens on: the connected wallet's chain, else the chain of an
- * invoice link, else Ethereum mainnet like the token list. The link chain is read
- * like getLinkChainMismatch reads it.
- */
+/** Chain for token reads: the wallet's, else the invoice link's, else Ethereum. */
 export function getTokenChainId(connectedChainId, linkChain) {
   if (connectedChainId) return Number(connectedChainId);
   const fromLink = Number(linkChain);
   return Number.isInteger(fromLink) && fromLink > 0 ? fromLink : 1;
 }
 
-/**
- * A read-only provider for `chainId`, or null for a chain with no public RPC.
- * Never window.ethereum, which can be another wallet on another chain (#348).
- */
+/** Read-only public RPC provider for a chain, never window.ethereum; null if none. */
 export function getTokenReadProvider(chainId) {
   const id = Number(chainId);
   const rpcUrl = CHAIN_ID_TO_PUBLIC_RPC[id];
