@@ -1,6 +1,11 @@
 module.exports = {
   rootDir: ".",
   testEnvironment: "node",
+  extensionsToTreatAsEsm: [".jsx"],
+  moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1" },
+  transform: {
+    "^.+\\.jsx$": ["babel-jest", { presets: [["@babel/preset-react", { runtime: "automatic" }]] }],
+  },
   testMatch: ["<rootDir>/tests/**/*.test.[jt]s?(x)"],
   globalSetup: "<rootDir>/tests/setupTimezone.cjs",
   collectCoverageFrom: [
