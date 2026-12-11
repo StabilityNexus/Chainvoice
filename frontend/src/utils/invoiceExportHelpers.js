@@ -54,6 +54,14 @@ export const buildParty = (person, fallback = null) => ({
 });
 
 /**
+ * Join a party's city, postal code and country, skipping the blank ones, so a
+ * missing field does not leave a stray comma. Empty string when none is set.
+ * @param {Object} person - invoice.user or invoice.client
+ */
+export const formatPartyLocation = (person) =>
+  [person?.city, person?.postalcode, person?.country].filter(Boolean).join(", ");
+
+/**
  * Normalize an invoice item with safe defaults.
  */
 export const normalizeItem = (item) => ({
