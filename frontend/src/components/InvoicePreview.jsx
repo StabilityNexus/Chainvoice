@@ -5,6 +5,7 @@ import UnpaidIcon from "@mui/icons-material/Pending";
 import CancelIcon from "@mui/icons-material/Cancel";
 import CurrencyExchangeIcon from "@mui/icons-material/CurrencyExchange";
 import { getWagmiChainInfo } from "../utils/wagmiChainHelpers";
+import { formatPartyLocation } from "../utils/invoiceExportHelpers";
 import ImageWithFallback from "./ImageWithFallback";
 import { useTranslation } from "@/hooks/useTranslation";
 
@@ -172,10 +173,11 @@ const InvoicePreview = ({
             <p className="text-gray-600 text-xs font-mono mb-1 break-all">
               {invoice.user?.address || ""}
             </p>
-            <p className="text-gray-700 text-xs mb-2">
-              {invoice.user?.city || ""}, {invoice.user?.country || ""},{" "}
-              {invoice.user?.postalcode || ""}
-            </p>
+            {formatPartyLocation(invoice.user) && (
+              <p className="text-gray-700 text-xs mb-2">
+                {formatPartyLocation(invoice.user)}
+              </p>
+            )}
             <p className="text-gray-600 text-xs flex items-center">
               <span className="mr-1">✉</span>
               {invoice.user?.email || ""}
@@ -193,10 +195,11 @@ const InvoicePreview = ({
             <p className="text-gray-600 text-xs font-mono mb-1 break-all">
               {invoice.client?.address || ""}
             </p>
-            <p className="text-gray-700 text-xs mb-2">
-              {invoice.client?.city || ""}, {invoice.client?.country || ""},{" "}
-              {invoice.client?.postalcode || ""}
-            </p>
+            {formatPartyLocation(invoice.client) && (
+              <p className="text-gray-700 text-xs mb-2">
+                {formatPartyLocation(invoice.client)}
+              </p>
+            )}
             <p className="text-gray-600 text-xs flex items-center">
               <span className="mr-1">✉</span>
               {invoice.client?.email || ""}

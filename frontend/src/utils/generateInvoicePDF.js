@@ -4,6 +4,7 @@ import {
   formatNetworkFeeValue,
   resolveInvoicePaymentContext,
 } from "./invoicePaymentSymbols";
+import { formatPartyLocation } from "./invoiceExportHelpers";
 
 /**
  * Load logo image with multiple fallback methods
@@ -303,8 +304,7 @@ export const generateInvoicePDF = async (invoice, fee = 0) => {
   const fromAddress = invoice.user?.address || "N/A";
   pdf.text(fromAddress, 25, yPos + 17, { maxWidth: 75 });
   
-  const fromLocationParts = [invoice.user?.city, invoice.user?.postalcode, invoice.user?.country].filter(Boolean);
-  const fromLocation = fromLocationParts.join(", ") || "N/A";
+  const fromLocation = formatPartyLocation(invoice.user) || "N/A";
   pdf.text(fromLocation, 25, yPos + 22);
   
   const fromEmail = invoice.user?.email || "N/A";
@@ -321,8 +321,7 @@ export const generateInvoicePDF = async (invoice, fee = 0) => {
   const toAddress = invoice.client?.address || "N/A";
   pdf.text(toAddress, 115, yPos + 17, { maxWidth: 75 });
   
-  const toLocationParts = [invoice.client?.city, invoice.client?.postalcode, invoice.client?.country].filter(Boolean);
-  const toLocation = toLocationParts.join(", ") || "N/A";
+  const toLocation = formatPartyLocation(invoice.client) || "N/A";
   pdf.text(toLocation, 115, yPos + 22);
   
   const toEmail = invoice.client?.email || "N/A";
