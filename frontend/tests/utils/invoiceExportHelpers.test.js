@@ -23,6 +23,14 @@ describe("formatPartyLocation", () => {
     expect(formatPartyLocation({ city: "", postalcode: "", country: "India" })).toBe("India");
   });
 
+  it("treats whitespace-only fields as blank", () => {
+    expect(formatPartyLocation({ city: "   ", postalcode: "", country: "India" })).toBe("India");
+    expect(formatPartyLocation({ city: " Pune ", postalcode: " ", country: "India" })).toBe(
+      "Pune, India"
+    );
+    expect(formatPartyLocation({ city: " ", postalcode: "  ", country: "\t" })).toBe("");
+  });
+
   it("returns an empty string when no location is set", () => {
     expect(formatPartyLocation({ city: "", postalcode: "", country: "" })).toBe("");
     expect(formatPartyLocation({})).toBe("");
