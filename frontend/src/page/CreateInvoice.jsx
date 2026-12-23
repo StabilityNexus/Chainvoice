@@ -876,17 +876,6 @@ function CreateInvoice() {
             Currency card and the items table below. Every block on the page
             shares one left and one right edge. */}
         <div className="w-full flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-2 sm:gap-3 mb-3 sm:mb-4 bg-gray-50 p-3 rounded-lg shadow-sm overflow-hidden">
-          <div className="flex items-center space-x-2 w-full sm:w-auto">
-            <Label className="text-sm font-medium text-gray-700">
-              Invoice #
-            </Label>
-            <Input
-              value="1"
-              className="w-16 bg-gray-100 border-gray-300 text-gray-700"
-              disabled
-            />
-          </div>
-
           <div className="flex flex-col sm:flex-row sm:items-center space-y-2 sm:space-y-0 sm:space-x-2 w-full sm:w-auto">
             <Label className="text-sm font-medium text-gray-700">
               Issued Date
