@@ -881,8 +881,8 @@ function CreateInvoice() {
               Invoice #
             </Label>
             <Input
-              value="1"
-              className="w-16 bg-gray-100 border-gray-300 text-gray-700"
+              value="Assigned when sent"
+              className="w-44 bg-gray-100 border-gray-300 text-gray-500"
               disabled
             />
           </div>
