@@ -18,6 +18,7 @@ import {
 import {
   getTokenChainId,
   getTokenReadProvider,
+  tokenRpcErrorState,
 } from "../utils/tokenReadProvider.js";
 import { ChainvoiceABI } from "../contractsABI/ChainvoiceABI";
 import {
@@ -111,6 +112,10 @@ function CreateInvoicesBatch() {
     verifiedToken, setVerifiedToken,
     beginTokenRequest,
   } = usePaymentToken(tokenChainId);
+  const tokenNetworkMessage = {
+    "unsupported-network": t("errors.unsupportedNetwork"),
+    "rpc-unavailable": t("errors.tokenRpcUnavailable"),
+  }[tokenVerificationState];
   const [showWalletAlert, setShowWalletAlert] = useState(!isConnected);
   const [clientAddressErrors, setClientAddressErrors] = useState({});
   const [rowTotalErrors, setRowTotalErrors] = useState({});
@@ -389,7 +394,9 @@ function CreateInvoicesBatch() {
     try {
       const provider = getTokenReadProvider(tokenChainId);
       if (!provider) {
-        throw new Error("No public RPC for this network");
+        setTokenVerificationState("unsupported-network");
+        toast.error(t("errors.unsupportedNetwork"));
+        return;
       }
 
       const contract = new ethers.Contract(
@@ -416,8 +423,11 @@ function CreateInvoicesBatch() {
 
       console.error("Verification failed:", error);
       setVerifiedToken(null);
-      setTokenVerificationState("error");
-      toast.error("Token verification failed. Please check the address.");
+      const errorState = tokenRpcErrorState(error);
+      setTokenVerificationState(errorState);
+      toast.error(
+        t(errorState === "rpc-unavailable" ? "errors.tokenRpcUnavailable" : "errors.tokenVerifyFailed")
+      );
     }
   };
 
@@ -1097,6 +1107,15 @@ function CreateInvoicesBatch() {
                               Please check the contract address and try again.
                             </p>
                           </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {tokenNetworkMessage && (
+                      <div role="alert" className="bg-background p-3 rounded-lg border border-destructive mt-3">
+                        <div className="flex items-center gap-2">
+                          <XCircle className="h-5 w-5 text-destructive" />
+                          <p className="text-sm text-foreground">{tokenNetworkMessage}</p>
                         </div>
                       </div>
                     )}

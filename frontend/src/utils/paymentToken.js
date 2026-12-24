@@ -1,4 +1,11 @@
 import { ZeroAddress } from "ethers";
+import { isTokenRpcFailure } from "./tokenReadProvider.js";
+
+/** A missing symbol is the token's fault; a failed RPC read is not. */
+export function symbolOrUnknown(error) {
+  if (isTokenRpcFailure(error)) throw error;
+  return "UNKNOWN";
+}
 
 export function validateTokenDecimals(decimals) {
   if (
@@ -104,7 +111,7 @@ export async function verifyTokenContract({
 }) {
   try {
     const [symbol, name, rawDecimals] = await Promise.all([
-      contract.symbol().catch(() => "UNKNOWN"),
+      contract.symbol().catch(symbolOrUnknown),
       contract.name().catch(() => "Unknown Token"),
       contract.decimals(),
     ]);

@@ -12,11 +12,13 @@ import { usePaymentToken } from "../hooks/usePaymentToken.js";
 import {
   getTokenChainId,
   getTokenReadProvider,
+  tokenRpcErrorState,
 } from "../utils/tokenReadProvider.js";
 import {
   getChainName,
   getLinkChainMismatch,
   resolveTokenDecimals as resolvePaymentTokenDecimals,
+  symbolOrUnknown,
   validateTokenDecimals,
 } from "../utils/paymentToken.js";
 import { useTranslation } from "../hooks/useTranslation";
@@ -126,6 +128,10 @@ function CreateInvoice() {
     verifiedToken, setVerifiedToken,
     beginTokenRequest,
   } = usePaymentToken(chainIdForTokens);
+  const tokenNetworkMessage = {
+    "unsupported-network": t("tokenNetworkUnsupported"),
+    "rpc-unavailable": t("tokenRpcUnavailable"),
+  }[tokenVerificationState];
 
   const [showWalletAlert, setShowWalletAlert] = useState(!isConnected);
   // Holds inline validation error for client wallet address
@@ -198,12 +204,13 @@ function CreateInvoice() {
     try {
       const provider = getTokenReadProvider(chainIdForTokens);
       if (!provider) {
-        throw new Error("No public RPC for this network");
+        setTokenVerificationState("unsupported-network");
+        return;
       }
 
       const contract = new ethers.Contract(address, ERC20_ABI, provider);
       const [symbol, name, decimals] = await Promise.all([
-        contract.symbol().catch(() => "UNKNOWN"),
+        contract.symbol().catch(symbolOrUnknown),
         contract.name().catch(() => "Unknown Token"),
         contract.decimals(),
       ]);
@@ -229,7 +236,7 @@ function CreateInvoice() {
 
       console.error("Verification failed:", error);
       setVerifiedToken(null);
-      setTokenVerificationState("error");
+      setTokenVerificationState(tokenRpcErrorState(error));
     }
   }, [
     beginTokenRequest,
@@ -1298,6 +1305,15 @@ function CreateInvoice() {
                             </div>
                           </div>
                         )}
+
+                        {tokenNetworkMessage && (
+                          <div role="alert" className="bg-background p-3 rounded-lg border border-destructive mt-3">
+                            <div className="flex items-center gap-3">
+                              <XCircle className="h-5 w-5 text-destructive" />
+                              <p className="text-sm text-foreground">{tokenNetworkMessage}</p>
+                            </div>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -1312,7 +1328,7 @@ function CreateInvoice() {
                           Your client will need to have sufficient balance of the
                           chosen token to be able to pay your invoice.
                         </>
-                      ) : customTokenAddress ? (
+                      ) : tokenNetworkMessage ? null : customTokenAddress ? (
                         <>
                           <span className="font-medium text-gray-700">Note:</span>{" "}
                           Please wait for token verification to complete before
