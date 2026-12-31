@@ -134,6 +134,16 @@ describe("generateInvoicePDF", () => {
     expect(invalidText).toContain("(Due: N/A)");
   });
 
+  it("renders valid issue and due dates in the PDF", async () => {
+    const pdf = await generateInvoicePDF(
+      makeInvoice({ issueDate: new Date(2026, 0, 15), dueDate: new Date(2026, 5, 30) }),
+      FEE_WEI
+    );
+    const text = pdfText(pdf);
+    expect(text).toContain("(Issued: Jan 15, 2026)");
+    expect(text).toContain("(Due: Jun 30, 2026)");
+  });
+
   it("falls back to the text mark when no logo can be loaded", async () => {
     const pdf = await generateInvoicePDF(makeInvoice(), FEE_WEI);
 

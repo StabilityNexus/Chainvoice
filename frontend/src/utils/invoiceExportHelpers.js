@@ -70,7 +70,7 @@ export const normalizeItem = (item) => ({
  * Returns an empty string when the input is missing or invalid.
  */
 export const toDisplayDate = (value) => {
-  if (!value) return "";
+  if (value === null || value === undefined || value === "") return "";
   const d = new Date(value);
   if (isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", {
