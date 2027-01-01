@@ -22,7 +22,7 @@ import { useAccount, useWalletClient } from "wagmi";
 import DescriptionIcon from "@mui/icons-material/Description";
 import SwipeableDrawer from "@mui/material/SwipeableDrawer";
 import { generateInvoicePDF } from "@/utils/generateInvoicePDF";
-import { formatInvoiceTotal } from "@/utils/invoiceExportHelpers";
+import { formatInvoiceTotal, formatPartyLocation } from "@/utils/invoiceExportHelpers";
 import { getPaymentErrorMessage } from "@/utils/paymentErrors";
 import { useInvoiceExport } from "@/hooks/useInvoiceExport";
 import { getReceivedInvoices as getLocalReceivedInvoices, getInvoiceById, storeInvoice, updateInvoiceStatus } from "../services/invoiceStorage/invoiceDB.js";
@@ -2175,11 +2175,11 @@ function ReceivedInvoice() {
                     <p className="text-gray-600 text-xs">
                       {drawerState.selectedInvoice.user.address}
                     </p>
-                    <p className="text-gray-600 text-sm">
-                      {drawerState.selectedInvoice.user.city},{" "}
-                      {drawerState.selectedInvoice.user.country},{" "}
-                      {drawerState.selectedInvoice.user.postalcode}
-                    </p>
+                    {formatPartyLocation(drawerState.selectedInvoice.user) && (
+                      <p className="text-gray-600 text-sm">
+                        {formatPartyLocation(drawerState.selectedInvoice.user)}
+                      </p>
+                    )}
                     <p className="text-blue-500 text-sm mt-1">
                       {drawerState.selectedInvoice.user.email}
                     </p>
@@ -2196,11 +2196,11 @@ function ReceivedInvoice() {
                     <p className="text-gray-600 text-xs">
                       {drawerState.selectedInvoice.client.address}
                     </p>
-                    <p className="text-gray-600 text-sm">
-                      {drawerState.selectedInvoice.client.city},{" "}
-                      {drawerState.selectedInvoice.client.country},{" "}
-                      {drawerState.selectedInvoice.client.postalcode}
-                    </p>
+                    {formatPartyLocation(drawerState.selectedInvoice.client) && (
+                      <p className="text-gray-600 text-sm">
+                        {formatPartyLocation(drawerState.selectedInvoice.client)}
+                      </p>
+                    )}
                     <p className="text-blue-500 text-sm mt-1">
                       {drawerState.selectedInvoice.client.email}
                     </p>
