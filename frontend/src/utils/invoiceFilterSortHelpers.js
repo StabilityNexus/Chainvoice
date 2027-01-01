@@ -175,10 +175,11 @@ export function filterAndSortInvoices(
         cmp = getStatusRank(a) - getStatusRank(b);
       }
 
+      // Ties (a batch shares one issueDate, on-chain-only stubs have none) fall
+      // back to the id. Ids are BigInts: compare their digits as numbers, since
+      // as text "10" sorts before "9". The flip below applies sortDir to it too.
       if (cmp === 0) {
-        const idA = String(a.id || "");
-        const idB = String(b.id || "");
-        cmp = idA.localeCompare(idB);
+        cmp = String(a.id ?? "").localeCompare(String(b.id ?? ""), undefined, { numeric: true });
       }
 
       return sortDir === "desc" ? -cmp : cmp;
