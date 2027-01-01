@@ -181,6 +181,55 @@ describe("filterAndSortInvoices helper", () => {
   });
 });
 
+// Invoice ids are BigInts. When the sort key ties, the order falls back to the
+// id, which used to be compared as text, so "10" sorted before "9".
+describe("ties fall back to the numeric invoice id", () => {
+  const ids = (invoices) => invoices.map((i) => String(i.id));
+
+  // Invoices from one batch all share the batch's issue date.
+  const batchDate = "2026-10-20T00:00:00";
+  const batch = [9n, 11n, 8n, 10n].map((id) => ({ id, issueDate: batchDate }));
+
+  it("lists a batch by id, newest first, in the default view", () => {
+    expect(ids(filterAndSortInvoices(batch))).toEqual(["11", "10", "9", "8"]);
+  });
+
+  it("lists a batch by id, oldest first, when sorted ascending", () => {
+    expect(ids(filterAndSortInvoices(batch, { sortDir: "asc" }))).toEqual(["8", "9", "10", "11"]);
+  });
+
+  it("orders on-chain-only stubs, which have no issue date, across a digit boundary", () => {
+    const stubs = [10n, 9n, 100n, 99n].map((id) => ({ id, issueDate: null }));
+    expect(ids(filterAndSortInvoices(stubs))).toEqual(["100", "99", "10", "9"]);
+    expect(ids(filterAndSortInvoices(stubs, { sortDir: "asc" }))).toEqual(["9", "10", "99", "100"]);
+  });
+
+  it("orders ids beyond Number.MAX_SAFE_INTEGER", () => {
+    const big = [100000000000000000000n, 99999999999999999999n].map((id) => ({
+      id,
+      issueDate: batchDate,
+    }));
+    expect(ids(filterAndSortInvoices(big))).toEqual([
+      "100000000000000000000",
+      "99999999999999999999",
+    ]);
+    expect(ids(filterAndSortInvoices(big, { sortDir: "asc" }))).toEqual([
+      "99999999999999999999",
+      "100000000000000000000",
+    ]);
+  });
+
+  it("does not throw on an invoice without an id", () => {
+    const withMissing = [{ id: 10n, issueDate: batchDate }, { issueDate: batchDate }, { id: 9n, issueDate: batchDate }];
+    expect(() => filterAndSortInvoices(withMissing)).not.toThrow();
+    expect(filterAndSortInvoices(withMissing, { sortDir: "asc" }).map((i) => i.id)).toEqual([
+      undefined,
+      9n,
+      10n,
+    ]);
+  });
+});
+
 // A due date names a calendar day. The date picker stores it as local midnight at
 // the start of that day, so comparing the stored instant with the current time
 // flagged an invoice overdue the moment its due day began. The setup runs these
