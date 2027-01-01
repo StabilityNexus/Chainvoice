@@ -748,7 +748,7 @@ function CreateInvoice() {
             invoiceId,
             chainId: account.chainId,
             from: account.address.toLowerCase(),
-            to: data.clientAddress.toLowerCase(),
+            to: normalizedData.clientAddress.toLowerCase(),
             isPaid: false,
             isCancelled: false,
             relayDelivered,
