@@ -116,6 +116,34 @@ describe("generateInvoicePDF", () => {
     expect(text).toContain("(Page 1 of 1)");
   });
 
+  it("shows N/A instead of Jan 1, 1970 when dates are missing or invalid", async () => {
+    const missing = await generateInvoicePDF(
+      makeInvoice({ issueDate: null, dueDate: null }), FEE_WEI
+    );
+    const missingText = pdfText(missing);
+    expect(missingText).toContain("(Issued: N/A)");
+    expect(missingText).toContain("(Due: N/A)");
+    expect(missingText).not.toContain("(Issued: Jan 1, 1970)");
+    expect(missingText).not.toContain("(Due: Jan 1, 1970)");
+
+    const invalid = await generateInvoicePDF(
+      makeInvoice({ issueDate: "not a date", dueDate: undefined }), FEE_WEI
+    );
+    const invalidText = pdfText(invalid);
+    expect(invalidText).toContain("(Issued: N/A)");
+    expect(invalidText).toContain("(Due: N/A)");
+  });
+
+  it("renders valid issue and due dates in the PDF", async () => {
+    const pdf = await generateInvoicePDF(
+      makeInvoice({ issueDate: new Date(2026, 0, 15), dueDate: new Date(2026, 5, 30) }),
+      FEE_WEI
+    );
+    const text = pdfText(pdf);
+    expect(text).toContain("(Issued: Jan 15, 2026)");
+    expect(text).toContain("(Due: Jun 30, 2026)");
+  });
+
   it("falls back to the text mark when no logo can be loaded", async () => {
     const pdf = await generateInvoicePDF(makeInvoice(), FEE_WEI);
 
